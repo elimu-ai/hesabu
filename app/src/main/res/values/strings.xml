@@ -1,4 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- The app is in Hindi only, for now -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="app_name" translatable="false">Hesabu</string>
+
+    <!-- Spoken by the robot -->
+    <string name="spoken_prompt">एक से %1$s तक गिनो।</string>
+    <string name="spoken_praise">शाबाश! बहुत बढ़िया!</string>
+    <string name="spoken_try_again">चलो, साथ में गिनते हैं।</string>
+    <string-array name="spoken_numbers">
+        <item>एक</item>
+        <item>दो</item>
+        <item>तीन</item>
+        <item>चार</item>
+    </string-array>
+
+    <!-- Content descriptions -->
+    <string name="robot_friend">रोबोट दोस्त</string>
+    <string name="microphone">माइक</string>
+    <string name="task">एक से %1$d तक</string>
+    <string name="task_locked">बंद है</string>
 </resources>
