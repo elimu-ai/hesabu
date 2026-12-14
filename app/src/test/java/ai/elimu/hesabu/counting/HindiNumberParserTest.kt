@@ -7,13 +7,7 @@ class HindiNumberParserTest {
 
     @Test
     fun parsesHindiWords() {
-        assertEquals(listOf(1, 2, 3, 4), HindiNumberParser.parse("एक, दो तीन चार।"))
-    }
-
-    @Test
-    fun parsesAsciiAndDevanagariDigits() {
-        assertEquals(listOf(1, 2, 3), HindiNumberParser.parse("123"))
-        assertEquals(listOf(1, 2), HindiNumberParser.parse("१ २"))
+        assertEquals(listOf(1, 2, 3, 4), HindiNumberParser.parse("एक दो तीन चार"))
     }
 
     @Test
@@ -23,6 +17,6 @@ class HindiNumberParserTest {
 
     @Test
     fun ignoresOtherWords() {
-        assertEquals(listOf(1, 2), HindiNumberParser.parse("अच्छा एक um दो"))
+        assertEquals(listOf(1, 2), HindiNumberParser.parse("[unk] एक [unk] दो"))
     }
 }

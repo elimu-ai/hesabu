@@ -18,18 +18,12 @@ object HindiNumberParser {
         "दस" to 10,
     )
 
-    private val separators = Regex("[\\s,.!?।\\-]+")
+    /** All the words which can be recognized. */
+    val vocabulary = words.keys.toList()
 
-    /** Words which are not numbers (e.g. "umm", or background speech) are ignored. */
+    private val separators = Regex("\\s+")
+
+    /** Words which are not numbers (e.g. the recognizer's "[unk]") are ignored. */
     fun parse(transcript: String): List<Int> =
-        transcript.split(separators).flatMap { token ->
-            val word = words[token]
-            when {
-                word != null -> listOf(word)
-                // Recognizers often write a counted sequence as digits, e.g. "123" or "१२३".
-                // All current targets are below 10, so each digit is treated as one number.
-                token.isNotEmpty() && token.all { it.isDigit() } -> token.map { it.digitToInt() }
-                else -> emptyList()
-            }
-        }
+        transcript.split(separators).mapNotNull { words[it] }
 }

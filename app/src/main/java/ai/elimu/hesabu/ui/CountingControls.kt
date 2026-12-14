@@ -42,14 +42,21 @@ import androidx.compose.ui.unit.sp
 
 /** The large microphone button. */
 @Composable
-fun MicButton(phase: Phase, isUnavailable: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun MicButton(
+    phase: Phase,
+    isLoading: Boolean,
+    isUnavailable: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
         initialValue = 1f,
         targetValue = 1.15f,
         animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
         label = "pulse",
     )
-    val isEnabled = phase == Phase.READY || phase == Phase.LISTENING
+    // While loading, the button is dimmed. If loading failed, tapping it tries again.
+    val isEnabled = (phase == Phase.READY || phase == Phase.LISTENING) && !isLoading
     val color = when {
         isUnavailable -> MetalGray
         phase == Phase.LISTENING -> MarsOrange

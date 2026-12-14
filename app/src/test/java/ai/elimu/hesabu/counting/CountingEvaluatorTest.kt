@@ -32,12 +32,4 @@ class CountingEvaluatorTest {
             CountingEvaluator.evaluate(0, 3, listOf(1, 3)),
         )
     }
-
-    @Test
-    fun picksTheMostFavourableTranscript() {
-        assertEquals(
-            CountingProgress(2),
-            CountingEvaluator.evaluateBest(0, 2, listOf("एक तीन", "एक दो")),
-        )
-    }
 }

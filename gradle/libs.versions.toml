@@ -7,6 +7,7 @@ lifecycle = "2.9.4"
 coreKtx = "1.16.0"
 coroutines = "1.10.2"
 junit = "4.13.2"
+vosk = "0.3.75"
 
 [libraries]
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
@@ -21,3 +22,4 @@ androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lif
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }

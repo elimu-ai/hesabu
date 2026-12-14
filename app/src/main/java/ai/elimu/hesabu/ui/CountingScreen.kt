@@ -66,6 +66,7 @@ fun CountingScreen(viewModel: CountingViewModel = viewModel()) {
             )
             MicButton(
                 phase = state.phase,
+                isLoading = !state.isRecognizerReady && !state.isMicUnavailable,
                 isUnavailable = state.isMicUnavailable,
                 onClick = {
                     val permission = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
