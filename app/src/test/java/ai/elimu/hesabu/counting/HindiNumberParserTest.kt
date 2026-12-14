@@ -17,6 +17,11 @@ class HindiNumberParserTest {
     }
 
     @Test
+    fun parsesNumbersBeyondTheTargetsSoThatMistakesAreNoticed() {
+        assertEquals(listOf(5, 7, 10), HindiNumberParser.parse("पांच सात दस"))
+    }
+
+    @Test
     fun ignoresOtherWords() {
         assertEquals(listOf(1, 2), HindiNumberParser.parse("अच्छा एक um दो"))
     }

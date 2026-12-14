@@ -10,6 +10,12 @@ object HindiNumberParser {
         "चार" to 4,
         "पाँच" to 5,
         "पांच" to 5,
+        "छह" to 6,
+        "छः" to 6,
+        "सात" to 7,
+        "आठ" to 8,
+        "नौ" to 9,
+        "दस" to 10,
     )
 
     private val separators = Regex("[\\s,.!?।\\-]+")
