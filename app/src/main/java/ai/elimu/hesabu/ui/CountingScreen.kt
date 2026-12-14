@@ -58,6 +58,7 @@ fun CountingScreen(viewModel: CountingViewModel = viewModel()) {
                 target = state.task.target,
                 counted = state.counted,
                 isRobotTalking = state.isRobotTalking,
+                isCelebrating = state.phase == Phase.CELEBRATING,
                 onRobotTapped = viewModel::onRobotTapped,
                 modifier = Modifier
                     .weight(1f)
@@ -75,6 +76,16 @@ fun CountingScreen(viewModel: CountingViewModel = viewModel()) {
                     }
                 },
             )
+        }
+        StarJar(
+            stars = state.masteries[state.taskIndex].streak,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .safeDrawingPadding()
+                .padding(16.dp),
+        )
+        if (state.phase == Phase.CELEBRATING) {
+            Confetti()
         }
     }
 }

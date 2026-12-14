@@ -44,6 +44,7 @@ fun CountingPath(
     target: Int,
     counted: Int,
     isRobotTalking: Boolean,
+    isCelebrating: Boolean,
     onRobotTapped: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,6 +108,7 @@ fun CountingPath(
 
         RobotFriend(
             isTalking = isRobotTalking,
+            isDancing = isCelebrating,
             modifier = Modifier
                 .offset(x = robotX)
                 .size(robotSize)
