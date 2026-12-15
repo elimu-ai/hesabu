@@ -3,11 +3,8 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Required since Android 11 to use the speech recognition and Text-to-Speech services -->
+    <!-- Required since Android 11 to use the Text-to-Speech service -->
     <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>

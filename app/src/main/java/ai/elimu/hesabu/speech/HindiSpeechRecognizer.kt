@@ -1,123 +1,139 @@
 package ai.elimu.hesabu.speech
 
+import ai.elimu.hesabu.counting.HindiNumberParser
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+import org.vosk.android.StorageService
+import java.io.IOException
 
 /**
- * Listens for Hindi speech using the recognizer built into Android. The on-device recognizer is
- * used when possible, so that it works offline and the child's voice stays on the device.
+ * Listens for Hindi number words using Vosk. Recognition runs entirely on the device, with a model
+ * which is packaged in the app.
  *
  * Must only be called from the main thread.
  */
 class HindiSpeechRecognizer(private val context: Context) {
 
     interface Listener {
-        /** The alternative transcripts of everything heard so far in this session. */
-        fun onPartialResult(transcripts: List<String>)
+        /** Everything heard so far in the current utterance. May still change. */
+        fun onPartialResult(transcript: String)
 
-        /** The session ended. [transcripts] is empty if no speech was recognized. */
-        fun onSessionEnd(transcripts: List<String>)
+        /** The final transcript of an utterance, after a short pause. Listening continues. */
+        fun onUtterance(transcript: String)
 
-        /** Speech recognition does not work on this device at the moment. */
+        /** The microphone does not work at the moment. */
         fun onUnavailable()
     }
 
-    private var recognizer: SpeechRecognizer? = null
-    private var useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    private class Session(val recognizer: Recognizer, val speechService: SpeechService)
 
+    private var model: Model? = null
+    private var session: Session? = null
+    private var isClosed = false
+
+    /** Restricting recognition to these words makes it far more accurate. */
+    private val grammar = JSONArray(HindiNumberParser.vocabulary + UNKNOWN_WORD).toString()
+
+    /** Prepares the model, which takes a while the first time the app is opened. */
+    fun load(onLoaded: () -> Unit, onFailed: () -> Unit) {
+        StorageService.unpack(
+            context,
+            MODEL_ASSET_PATH,
+            "model",
+            { loadedModel ->
+                if (isClosed) {
+                    loadedModel.close()
+                } else {
+                    model = loadedModel
+                    onLoaded()
+                }
+            },
+            { exception ->
+                Log.e(TAG, "Failed to load the speech recognition model", exception)
+                onFailed()
+            },
+        )
+    }
+
+    /** Listens until [stop] is called. Requires the model to be loaded. */
     fun start(listener: Listener) {
         stop()
 
-        val newRecognizer = when {
-            useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            SpeechRecognizer.isRecognitionAvailable(context) ->
-                SpeechRecognizer.createSpeechRecognizer(context)
-            else -> {
-                listener.onUnavailable()
-                return
-            }
+        val loadedModel = model
+        if (loadedModel == null) {
+            listener.onUnavailable()
+            return
         }
-        recognizer = newRecognizer
-        newRecognizer.setRecognitionListener(SessionListener(newRecognizer, listener))
-        newRecognizer.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-        )
+        var recognizer: Recognizer? = null
+        try {
+            recognizer = Recognizer(loadedModel, SAMPLE_RATE, grammar)
+            val speechService = SpeechService(recognizer, SAMPLE_RATE)
+            val newSession = Session(recognizer, speechService)
+            session = newSession
+            speechService.startListening(SessionListener(newSession, listener))
+        } catch (e: IOException) {
+            Log.e(TAG, "Failed to start listening", e)
+            recognizer?.close()
+            listener.onUnavailable()
+        }
     }
 
     /** Cancels the current session, if any. Its listener receives no further calls. */
     fun stop() {
-        val previous = recognizer ?: return
-        recognizer = null
-        previous.cancel()
-        previous.destroy()
+        val previous = session ?: return
+        session = null
+        previous.speechService.cancel()
+        previous.speechService.shutdown()
+        previous.recognizer.close()
+    }
+
+    fun close() {
+        isClosed = true
+        stop()
+        model?.close()
+        model = null
     }
 
     private inner class SessionListener(
-        private val session: SpeechRecognizer,
+        private val owner: Session,
         private val listener: Listener,
     ) : RecognitionListener {
 
-        // Some recognizers end with an empty result, even after returning partial results
-        private var lastPartial = emptyList<String>()
+        // Results which were already queued when the session was stopped are dropped
+        private val isCurrent get() = session === owner
 
-        private val isCurrent get() = recognizer === session
+        override fun onPartialResult(hypothesis: String) = deliver(hypothesis, "partial", listener::onPartialResult)
 
-        override fun onPartialResults(partialResults: Bundle) {
-            val transcripts = partialResults.transcripts()
-            if (!isCurrent || transcripts.isEmpty()) return
-            lastPartial = transcripts
-            listener.onPartialResult(transcripts)
-        }
+        override fun onResult(hypothesis: String) = deliver(hypothesis, "text", listener::onUtterance)
 
-        override fun onResults(results: Bundle) {
+        override fun onFinalResult(hypothesis: String) = deliver(hypothesis, "text", listener::onUtterance)
+
+        override fun onError(exception: Exception) {
             if (!isCurrent) return
+            Log.e(TAG, "Speech recognition error", exception)
             stop()
-            listener.onSessionEnd(results.transcripts().ifEmpty { lastPartial })
+            listener.onUnavailable()
         }
 
-        override fun onError(error: Int) {
+        override fun onTimeout() = Unit
+
+        private fun deliver(hypothesis: String, key: String, callback: (String) -> Unit) {
             if (!isCurrent) return
-            Log.w(TAG, "Speech recognition error: $error")
-            stop()
-            when {
-                error == SpeechRecognizer.ERROR_NO_MATCH ||
-                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> listener.onSessionEnd(lastPartial)
-                // The on-device recognizer may not have Hindi installed
-                useOnDevice && (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
-                    error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) -> {
-                    useOnDevice = false
-                    start(listener)
-                }
-                else -> listener.onUnavailable()
-            }
+            val transcript = JSONObject(hypothesis).optString(key)
+            if (transcript.isNotBlank()) callback(transcript)
         }
-
-        private fun Bundle.transcripts(): List<String> =
-            getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                .filter { it.isNotBlank() }
-
-        override fun onReadyForSpeech(params: Bundle?) = Unit
-        override fun onBeginningOfSpeech() = Unit
-        override fun onRmsChanged(rmsdB: Float) = Unit
-        override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onEndOfSpeech() = Unit
-        override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
     private companion object {
         const val TAG = "HindiSpeechRecognizer"
+        const val MODEL_ASSET_PATH = "model-hi"
+        const val UNKNOWN_WORD = "[unk]"
+        const val SAMPLE_RATE = 16_000f
     }
 }

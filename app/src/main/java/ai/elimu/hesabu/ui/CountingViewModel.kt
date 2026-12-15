@@ -3,6 +3,7 @@ package ai.elimu.hesabu.ui
 import ai.elimu.hesabu.R
 import ai.elimu.hesabu.counting.COUNTING_TASKS
 import ai.elimu.hesabu.counting.CountingEvaluator
+import ai.elimu.hesabu.counting.HindiNumberParser
 import ai.elimu.hesabu.mastery.Mastery
 import ai.elimu.hesabu.mastery.MasteryStore
 import ai.elimu.hesabu.mastery.unlockedTaskCount
@@ -35,6 +36,8 @@ data class CountingUiState(
     val counted: Int = 0,
     val isRobotTalking: Boolean = false,
     val isMicUnavailable: Boolean = false,
+    /** Whether the speech recognition model has finished loading. */
+    val isRecognizerReady: Boolean = false,
     /** The index of a task which was just unlocked. */
     val newlyUnlockedTask: Int? = null,
 ) {
@@ -56,11 +59,15 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
     /** Whether the robot has sounded out the numbers during the current attempt. */
     private var wasHelped = false
 
-    /** The count reached before the current recognition session. */
-    private var countedBeforeSession = 0
-    private var silentSessions = 0
+    /** The count reached before the current utterance. */
+    private var countedBeforeUtterance = 0
+    private var silenceTimer: Job? = null
 
     private val state get() = _uiState.value
+
+    init {
+        loadRecognizer()
+    }
 
     private fun initialState(): CountingUiState {
         val masteries = COUNTING_TASKS.map { masteryStore.load(it) }
@@ -72,7 +79,7 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
 
     fun onStop() {
         robotJob?.cancel()
-        recognizer.stop()
+        stopListening()
         speaker.stop()
     }
 
@@ -91,12 +98,15 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
     fun onMicTapped() {
         when (state.phase) {
             Phase.READY -> {
-                _uiState.update { it.copy(phase = Phase.LISTENING, isMicUnavailable = false) }
-                silentSessions = 0
-                listen()
+                if (state.isRecognizerReady) {
+                    _uiState.update { it.copy(phase = Phase.LISTENING, isMicUnavailable = false) }
+                    listen()
+                } else {
+                    loadRecognizer()
+                }
             }
             Phase.LISTENING -> {
-                recognizer.stop()
+                stopListening()
                 endAttempt()
             }
             else -> Unit
@@ -104,7 +114,7 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onMicUnavailable() {
-        recognizer.stop()
+        stopListening()
         _uiState.update { it.copy(phase = Phase.READY, isMicUnavailable = true) }
     }
 
@@ -121,7 +131,7 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
     /** Replaces whatever the robot or the microphone is doing, then hands over to the child. */
     private fun startRobotTurn(turn: suspend () -> Unit) {
         robotJob?.cancel()
-        recognizer.stop()
+        stopListening()
         _uiState.update { it.copy(phase = Phase.ROBOT_TURN) }
         robotJob = viewModelScope.launch {
             turn()
@@ -141,27 +151,34 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(counted = 0) }
     }
 
+    private fun loadRecognizer() {
+        _uiState.update { it.copy(isMicUnavailable = false) }
+        recognizer.load(
+            onLoaded = { _uiState.update { it.copy(isRecognizerReady = true) } },
+            onFailed = { _uiState.update { it.copy(isMicUnavailable = true) } },
+        )
+    }
+
     private fun listen() {
-        countedBeforeSession = state.counted
+        countedBeforeUtterance = state.counted
+        restartSilenceTimer()
         recognizer.start(object : HindiSpeechRecognizer.Listener {
-            override fun onPartialResult(transcripts: List<String>) {
-                // Only final results are judged as mistakes, as partial ones may still change
-                val progress = evaluate(transcripts)
+            override fun onPartialResult(transcript: String) {
+                // Only whole utterances are judged as mistakes, as partial ones may still change
+                val progress = evaluate(transcript)
+                if (progress.counted > state.counted) restartSilenceTimer()
                 _uiState.update { it.copy(counted = progress.counted) }
                 if (progress.counted == state.task.target) succeed()
             }
 
-            override fun onSessionEnd(transcripts: List<String>) {
-                val progress = evaluate(transcripts)
+            override fun onUtterance(transcript: String) {
+                val progress = evaluate(transcript)
+                if (progress.counted > state.counted) restartSilenceTimer()
                 _uiState.update { it.copy(counted = progress.counted) }
-                silentSessions =
-                    if (progress.counted > countedBeforeSession) 0 else silentSessions + 1
                 when {
                     progress.counted == state.task.target -> succeed()
                     progress.isWrong -> miss()
-                    // Children may pause while counting, which ends the recognizer's session
-                    silentSessions < MAX_SILENT_SESSIONS -> listen()
-                    else -> endAttempt()
+                    else -> countedBeforeUtterance = progress.counted
                 }
             }
 
@@ -169,8 +186,26 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
         })
     }
 
-    private fun evaluate(transcripts: List<String>) =
-        CountingEvaluator.evaluateBest(countedBeforeSession, state.task.target, transcripts)
+    /** Ends the attempt once no new number has been heard for a while. */
+    private fun restartSilenceTimer() {
+        silenceTimer?.cancel()
+        silenceTimer = viewModelScope.launch {
+            delay(SILENCE_TIMEOUT_MILLIS)
+            stopListening()
+            endAttempt()
+        }
+    }
+
+    private fun stopListening() {
+        silenceTimer?.cancel()
+        recognizer.stop()
+    }
+
+    private fun evaluate(transcript: String) = CountingEvaluator.evaluate(
+        countedBeforeUtterance,
+        state.task.target,
+        HindiNumberParser.parse(transcript),
+    )
 
     /** The child stopped before reaching the target. */
     private fun endAttempt() {
@@ -188,7 +223,7 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun succeed() {
-        recognizer.stop()
+        stopListening()
         val unlockedBefore = state.unlockedCount
         saveMastery(state.masteries[state.taskIndex].afterSuccess(wasHelped))
         _uiState.update { it.copy(phase = Phase.CELEBRATING) }
@@ -230,12 +265,12 @@ class CountingViewModel(application: Application) : AndroidViewModel(application
         getApplication<Application>().resources.getStringArray(R.array.spoken_numbers)[number - 1]
 
     override fun onCleared() {
-        recognizer.stop()
+        recognizer.close()
         speaker.shutdown()
     }
 
     private companion object {
-        const val MAX_SILENT_SESSIONS = 2
+        const val SILENCE_TIMEOUT_MILLIS = 8_000L
         const val PAUSE_BETWEEN_NUMBERS_MILLIS = 400L
         const val CELEBRATION_MILLIS = 2_000L
     }

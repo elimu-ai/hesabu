@@ -2,6 +2,84 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
+/** Downloads the Vosk speech recognition model, and verifies that it is the expected file. */
+abstract class DownloadVoskModel extends DefaultTask {
+
+    @Input
+    abstract Property<String> getModelName()
+
+    @Input
+    abstract Property<String> getSha256()
+
+    @OutputFile
+    abstract RegularFileProperty getZipFile()
+
+    @TaskAction
+    void download() {
+        def zip = zipFile.get().asFile
+        new URL("https://alphacephei.com/vosk/models/${modelName.get()}.zip").withInputStream { input ->
+            zip.withOutputStream { output -> output << input }
+        }
+
+        def digest = java.security.MessageDigest.getInstance("SHA-256")
+        def actualSha256 = digest.digest(zip.bytes).encodeHex().toString()
+        if (actualSha256 != sha256.get()) {
+            throw new GradleException("Unexpected SHA-256 of ${zip.name}: ${actualSha256}")
+        }
+    }
+}
+
+/** Unpacks the model into a folder which gets packaged as app assets. */
+abstract class UnpackVoskModel extends DefaultTask {
+
+    @InputFile
+    abstract RegularFileProperty getZipFile()
+
+    @Input
+    abstract Property<String> getSha256()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @javax.inject.Inject
+    abstract FileSystemOperations getFileSystemOperations()
+
+    @javax.inject.Inject
+    abstract ArchiveOperations getArchiveOperations()
+
+    @TaskAction
+    void unpack() {
+        fileSystemOperations.sync {
+            from(archiveOperations.zipTree(zipFile))
+            into(outputDirectory)
+            includeEmptyDirs = false
+            // Replace the versioned top-level folder with a fixed name
+            eachFile { details -> details.path = details.path.replaceFirst("^[^/]+", "model-hi") }
+        }
+        // Vosk's StorageService copies the model again when this value changes
+        outputDirectory.file("model-hi/uuid").get().asFile.text = sha256.get()
+    }
+}
+
+def voskModelName = "vosk-model-small-hi-0.22" // https://alphacephei.com/vosk/models
+def voskModelSha256 = "7c50a10866889f0ac21d912c20537a055a597ed09fc1d3e5bcd798f9f0017e48"
+
+def downloadVoskModel = tasks.register("downloadVoskModel", DownloadVoskModel) {
+    modelName = voskModelName
+    sha256 = voskModelSha256
+    zipFile = layout.buildDirectory.file("vosk/${voskModelName}.zip")
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def unpack = tasks.register("unpack${variant.name.capitalize()}VoskModel", UnpackVoskModel) {
+            zipFile = downloadVoskModel.flatMap { it.zipFile }
+            sha256 = voskModelSha256
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(unpack) { it.outputDirectory }
+    }
+}
+
 android {
     namespace 'ai.elimu.hesabu'
     compileSdk 36
@@ -43,6 +121,7 @@ dependencies {
     implementation libs.androidx.activity.compose
     implementation libs.androidx.core.ktx
     implementation libs.kotlinx.coroutines.android
+    implementation libs.vosk.android // https://alphacephei.com/vosk/android
     implementation libs.androidx.lifecycle.viewmodel.compose
     implementation libs.androidx.lifecycle.runtime.compose
 

@@ -23,15 +23,22 @@ Successes after the robot's help are celebrated, but do not add a star.
 
 - Android 10 (API 29) or newer
 - A Hindi Text-to-Speech voice
-- Hindi speech recognition. Android 12+ devices with an on-device Hindi model recognize speech
-  offline. Otherwise the app uses the device's default recognizer, which it asks to work offline,
-  but which may send audio to a server.
+- A microphone, and about 100 MB of free storage for the speech recognition model
+
+## Speech recognition 🎤
+
+The app uses [Vosk](https://alphacephei.com/vosk/) with the
+[`vosk-model-small-hi-0.22`](https://alphacephei.com/vosk/models) Hindi model (Apache 2.0). It runs
+on the device: the app has no internet permission, and the child's voice is not stored.
+Recognition is restricted to the number words from one to ten.
 
 ## Development 👩🏽‍💻
 
 ```
 ./gradlew clean build
 ```
+
+The first build downloads the speech recognition model (42 MB), which needs an internet connection.
 
 ## Credits
 

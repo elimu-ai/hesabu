@@ -25,14 +25,4 @@ object CountingEvaluator {
         }
         return CountingProgress(counted)
     }
-
-    /**
-     * Picks the most favourable of the recognizer's alternative transcripts, since recognition of
-     * young children's speech is unreliable.
-     */
-    fun evaluateBest(alreadyCounted: Int, target: Int, transcripts: List<String>): CountingProgress =
-        transcripts
-            .map { evaluate(alreadyCounted, target, HindiNumberParser.parse(it)) }
-            .maxWithOrNull(compareBy<CountingProgress> { it.counted }.thenBy { !it.isWrong })
-            ?: CountingProgress(alreadyCounted)
 }
